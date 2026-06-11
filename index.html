@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>안구 피로도 진단</title>
+    <style>
+        :root { --bg-deep: #0f172a; --card-bg: rgba(255, 255, 255, 0.06); --accent: #38bdf8; --text: #f1f5f9; }
+        body { margin: 0; padding: 20px; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: var(--text); font-family: 'Pretendard', sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; box-sizing: border-box; }
+        
+        /* 화면 공통 */
+        .screen { display: none; width: 100%; max-width: 400px; text-align: center; opacity: 0; transition: opacity 0.4s ease-in-out; flex-direction: column; justify-content: center; min-height: 80vh; }
+        .screen.active { display: flex; opacity: 1; }
+        
+        /* 시작 화면 z-index 고정 */
+        #start-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0f172a; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; transition: opacity 0.4s ease-in-out; }
+        
+        button { padding: 12px 24px; font-size: 0.95rem; background: var(--accent); border: none; border-radius: 10px; color: #0f172a; font-weight: bold; cursor: pointer; width: auto; min-width: 150px; margin-top: 20px; z-index: 10000; }
+        
+        .eyes-wrapper { display: flex; justify-content: center; gap: 20px; margin: 30px 0; }
+        .eye { width: 140px; height: 180px; background: #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: all 0.3s; position: relative; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+        .pupil { width: 40px; height: 40px; background: #000; border-radius: 50%; transition: transform 0.3s; }
+        
+        .eye::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(184, 134, 11, 0.1) 10px, rgba(184, 134, 11, 0.1) 20px); opacity: 0; transition: opacity 0.3s; }
+        .dry.eye::before { opacity: 1; }
+        .vibrate { animation: shake 0.2s infinite; }
+        @keyframes shake { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(2px, -2px); } 75% { transform: translate(-2px, 2px); } }
+        .bloodshot { background-color: #fca5a5 !important; }
+        .blur { filter: blur(3px); }
+        .shrink { transform: scale(0.4); } 
+        
+        .card { background: var(--card-bg); padding: 18px; border-radius: 16px; margin-bottom: 15px; border: 1px solid rgba(255,255,255,0.05); text-align: left; width: 100%; box-sizing: border-box; }
+        .checklist-item { display: flex; align-items: center; padding: 8px 0; font-size: 0.95rem; }
+        
+        .history-item { padding: 10px; background: rgba(255,255,255,0.04); margin-bottom: 6px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; display: flex; justify-content: space-between; }
+        .guide-box { margin-top: 15px; padding: 12px; background: rgba(56, 189, 248, 0.08); border-radius: 10px; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+
+<div id="start-screen" class="screen active">
+    <h2 style="margin-bottom:10px">안구 피로도 진단</h2>
+    <p style="opacity:0.7; font-size: 0.9rem;">간편하게 눈 건강을 체크하세요</p>
+    <button id="start-btn">시작하기</button>
+</div>
+
+<div id="diagnose-screen" class="screen">
+    <h3>상태 체크</h3>
+    <div class="eyes-wrapper">
+        <div class="eye"><div class="pupil"></div></div>
+        <div class="eye"><div class="pupil"></div></div>
+    </div>
+    <div class="card">
+        <label class="checklist-item"><input type="checkbox" class="fatigue-check" data-effect="dry" data-val="20"> 건조함</label>
+        <label class="checklist-item"><input type="checkbox" class="fatigue-check" data-effect="vibrate" data-val="20"> 떨림</label>
+        <label class="checklist-item"><input type="checkbox" class="fatigue-check" data-effect="blur" data-val="20"> 흐릿함</label>
+        <label class="checklist-item"><input type="checkbox" class="fatigue-check" data-effect="shrink" data-val="20"> 눈부심</label>
+        <label class="checklist-item"><input type="checkbox" class="fatigue-check" data-effect="bloodshot" data-val="20"> 충혈됨</label>
+    </div>
+    <button id="result-btn" style="opacity:0; visibility:hidden;">결과 확인</button>
+</div>
+
+<div id="result-screen" class="screen">
+    <h3>진단 결과</h3>
+    <div class="card">
+        <h4 style="margin:0 0 10px 0">피로도: <span id="final-percent" style="color:var(--accent)">0%</span></h4>
+        <div id="guide-area"></div>
+        <details id="history-section">
+            <summary style="font-size: 0.9rem; margin-top:10px">최근 진단 기록 ▼</summary>
+            <div id="history-list" style="margin-top:10px"></div>
+        </details>
+    </div>
+    <button id="restart-btn" style="background:#475569; color:white;">다시 하기</button>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const startBtn = document.getElementById('start-btn');
+        const startScreen = document.getElementById('start-screen');
+        const diagnoseScreen = document.getElementById('diagnose-screen');
+        const resultBtn = document.getElementById('result-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const resultScreen = document.getElementById('result-screen');
+        const checkboxes = document.querySelectorAll('.fatigue-check');
+        const healingGuides = {
+            dry: { text: "건조: 인공눈물 점안 및 가습기 사용.", yt: "https://youtu.be/2KEOzSSy5gA" },
+            vibrate: { text: "떨림: 눈 주변 마사지 및 충분한 수면.", yt: "https://youtu.be/xLCd-WOxSJk" },
+            blur: { text: "흐릿함: 20-20-20 규칙 실천하기.", yt: "https://youtu.be/14i0PK4dEG4" },
+            shrink: { text: "눈부심: 블루라이트 차단 및 밝기 조절.", yt: "https://youtu.be/pzHNABSuHrs" },
+            bloodshot: { text: "충혈: 따뜻한 온찜질 5분.", yt: "https://youtube.com/shorts/y0ZbTKqNqYY" }
+        };
+        let records = JSON.parse(localStorage.getItem('eyeFatigueRecords') || '[]');
+
+        // 시작 버튼 이벤트 보장
+        startBtn.onclick = function() {
+            startScreen.style.opacity = '0';
+            setTimeout(() => {
+                startScreen.style.display = 'none';
+                diagnoseScreen.classList.add('active');
+            }, 400);
+        };
+
+        checkboxes.forEach(cb => cb.addEventListener('change', () => {
+            const effect = cb.dataset.effect;
+            const allEyes = document.querySelectorAll('.eye');
+            const allPupils = document.querySelectorAll('.pupil');
+            if (effect === 'dry') allEyes.forEach(e => e.classList.toggle('dry', cb.checked));
+            else if (effect === 'shrink') allPupils.forEach(p => p.classList.toggle('shrink', cb.checked));
+            else allEyes.forEach(e => e.classList.toggle(effect, cb.checked));
+            resultBtn.style.opacity = Array.from(checkboxes).some(c => c.checked) ? '1' : '0';
+            resultBtn.style.visibility = Array.from(checkboxes).some(c => c.checked) ? 'visible' : 'hidden';
+        }));
+
+        function showResult(score, effects) {
+            document.getElementById('final-percent').textContent = score + '%';
+            let guideHtml = effects.map(e => `<div style="margin-bottom:5px">${healingGuides[e].text} <a href="${healingGuides[e].yt}" target="_blank" style="color:var(--accent)">▶영상</a></div>`).join('');
+            document.getElementById('guide-area').innerHTML = `<div class="guide-box">${guideHtml || '눈이 아주 건강하시네요!'}</div>`;
+            diagnoseScreen.classList.remove('active');
+            resultScreen.classList.add('active');
+        }
+
+        resultBtn.addEventListener('click', () => {
+            let total = 0, selected = [];
+            checkboxes.forEach(cb => { if(cb.checked) { total += parseInt(cb.dataset.val); selected.push(cb.dataset.effect); } });
+            const newRecord = { score: total, date: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), effects: selected };
+            records.unshift(newRecord);
+            if (records.length > 5) records.pop();
+            localStorage.setItem('eyeFatigueRecords', JSON.stringify(records));
+            showResult(total, selected);
+            renderHistory();
+        });
+
+        function renderHistory() {
+            const list = document.getElementById('history-list');
+            if (list) {
+                list.innerHTML = "";
+                records.forEach((r, i) => {
+                    const div = document.createElement('div');
+                    div.className = 'history-item';
+                    div.innerHTML = `<span>${r.date}</span> <strong>${r.score}%</strong>`;
+                    div.onclick = () => showResult(r.score, r.effects);
+                    list.appendChild(div);
+                });
+            }
+        }
+
+        restartBtn.addEventListener('click', () => {
+            checkboxes.forEach(cb => cb.checked = false);
+            document.querySelectorAll('.eye').forEach(e => e.className = 'eye');
+            document.querySelectorAll('.pupil').forEach(p => p.className = 'pupil');
+            resultBtn.style.opacity = '0';
+            resultScreen.classList.remove('active');
+            diagnoseScreen.classList.add('active');
+        });
+
+        renderHistory();
+    });
+</script>
+</body>
+</html>
